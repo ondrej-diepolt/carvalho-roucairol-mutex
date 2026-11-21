@@ -73,6 +73,11 @@ class Mutex:
         # j has priority (or I don't need it): give the permission away.
         self.has_permission[j] = False
         self.send(j, "REPLY")
+        if self.state is State.WANTED:
+            # Tricky case: I held it without asking, so j doesn't know I need it back.
+            # Ask again with my original timestamp to keep my place in the order.
+            self.log.info(f"yielded to older {j} ts={ts}, requesting again")
+            self.send(j, "REQUEST", ts=self.my_request[0])
 
     def on_reply(self, j: str) -> None:
         """Peer j gives me the permission of our pair."""

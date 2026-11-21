@@ -26,17 +26,20 @@ class Msg:
 
 
 class Net:
-    """Nodes in the order they joined: for every pair, the earlier node holds the permission
-    (this is what joining produces, docs/algorithm.md section 11)."""
+    """Fully connected Mutex objects.
 
-    def __init__(self, *ids: str) -> None:
+    By default the earlier node of every pair holds its permission (as after joining).
+    `holds` lists (holder, other) pairs to choose a different distribution.
+    """
+
+    def __init__(self, *ids: str, holds: list[tuple[str, str]] | None = None) -> None:
         self.in_flight: list[Msg] = []
         self.nodes: dict[str, Mutex] = {
             i: Mutex(i, LamportClock(), self._send_from(i), log) for i in ids
         }
-        for older, newer in combinations(ids, 2):
-            self.nodes[older].has_permission[newer] = True
-            self.nodes[newer].has_permission[older] = False
+        for holder, other in holds if holds is not None else combinations(ids, 2):
+            self.nodes[holder].has_permission[other] = True
+            self.nodes[other].has_permission[holder] = False
 
     def __getitem__(self, node_id: str) -> Mutex:
         return self.nodes[node_id]
@@ -59,6 +62,11 @@ class Net:
             receiver.on_reply(msg.sender)
         else:
             raise AssertionError(f"unexpected message {msg}")
+
+    def deliver_one(self, sender: str, to: str, type: str) -> None:
+        """Deliver one specific message, possibly overtaking older ones."""
+        wanted = (sender, to, type)
+        self.deliver(next(m for m in self.in_flight if (m.sender, m.to, m.type) == wanted))
 
     def deliver_all(self) -> None:
         while self.in_flight:
@@ -139,4 +147,73 @@ def test_concurrent_requests_lower_timestamp_and_id_wins():
     net.deliver_all()
 
     assert net[B].state is State.IDLE
+    assert net[C].state is State.HELD
+
+
+# A holds AB, B holds BC, C holds AC.
+TRIANGLE = [(A, B), (B, C), (C, A)]
+
+
+def test_tricky_case_wanted_node_yields_permission_and_requests_it_back():
+    net = Net(A, B, C, holds=TRIANGLE)
+    net[A].request()  # ts=1, misses AC -> REQUEST to C
+    net[C].request()  # ts=1, misses BC -> REQUEST to B; (1, A) is older than (1, C)
+
+    net.deliver_one(A, C, "REQUEST")
+
+    # C is WANTED and holds AC, but A is older: give it away and ask for it again.
+    assert net.sent()[-2:] == [(C, A, "REPLY"), (C, A, "REQUEST")]
+    assert net[C].has_permission[A] is False
+
+    net.deliver_all()
+    assert net[A].state is State.HELD
+    assert net[C].state is State.WANTED
+    assert net[A].deferred == {C}  # thanks to the re-request, A knows that C waits
+
+    net[A].release()
+    net.deliver_all()
+    assert net[C].state is State.HELD
+
+
+def test_request_overtakes_earlier_reply():
+    """docs/algorithm.md section 8, case 1."""
+    net = Net(A, B, holds=[(B, A)])
+    net[A].request()
+    net.deliver_all()  # B is IDLE -> REPLY to A is now in flight
+    net[B].request()  # B gave AB away -> REQUEST to A
+
+    net.deliver_one(B, A, "REQUEST")  # arrives before the REPLY
+
+    # B has seen A's timestamp, so B's request is younger: A defers it
+    assert net[B].my_request > net[A].my_request
+    assert net[A].deferred == {B}
+
+    net.deliver_all()
+    assert net[A].state is State.HELD
+    assert net[B].state is State.WANTED
+
+    net[A].release()
+    net.deliver_all()
+    assert net[B].state is State.HELD
+    assert net[A].has_permission[B] is False
+
+
+def test_rerequest_overtakes_the_reply_of_the_tricky_case():
+    """docs/algorithm.md section 8, case 2."""
+    net = Net(A, B, C, holds=TRIANGLE)
+    net[A].request()
+    net[C].request()
+    net.deliver_one(A, C, "REQUEST")  # tricky case at C: REPLY + REQUEST to A
+
+    net.deliver_one(C, A, "REQUEST")  # the re-request arrives first
+
+    assert net[A].state is State.WANTED
+    assert net[A].deferred == {C}
+
+    net.deliver_all()
+    assert net[A].state is State.HELD
+    assert net[C].state is State.WANTED
+
+    net[A].release()
+    net.deliver_all()
     assert net[C].state is State.HELD
