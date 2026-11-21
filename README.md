@@ -7,7 +7,7 @@ Author: Ondřej Diepolt (DIEPOOND)
 
 ## Status
 
-Project initialization – no code yet.
+Project skeleton – the algorithm is not implemented yet.
 
 ## Documentation
 
@@ -18,4 +18,15 @@ Project initialization – no code yet.
 
 
 ## Running
+
+Requires Python ≥ 3.11.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+
+pytest                             # run the tests
+ruff check .                       # lint
+```
 
