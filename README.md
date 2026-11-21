@@ -7,7 +7,8 @@ Author: Ondřej Diepolt (DIEPOOND)
 
 ## Status
 
-Project skeleton – the algorithm is not implemented yet.
+A single node runs and enters the critical section over REST. Shared variable, join/leave and
+failure handling are not implemented yet.
 
 ## Documentation
 
@@ -29,4 +30,30 @@ pip install -e ".[dev]"
 pytest                             # run the tests
 ruff check .                       # lint
 ```
+
+### Start a node
+
+```bash
+python -m cr_mutex <ip> <port>     # e.g. python -m cr_mutex 127.0.0.1 8001
+```
+
+The node ID is `<ip>:<port>`, so use the address other nodes reach it at (not `localhost`
+when running across machines). The server listens on all interfaces. Logs go to the console
+and to `logs/<ip>_<port>.log`; every line starts with the Lamport time and the node ID.
+
+### Control a node
+
+```bash
+curl http://127.0.0.1:8001/api/status
+curl -X POST http://127.0.0.1:8001/api/enter_cs
+curl -X POST http://127.0.0.1:8001/api/leave_cs
+curl -X POST http://127.0.0.1:8001/api/delay/1000    # delay every sent message by 1000 ms
+```
+
+| Call | Effect |
+|---|---|
+| `GET /api/status` | ID, Lamport clock, state, peers with permissions, deferred requests, delay |
+| `POST /api/enter_cs` | enter the critical section; answers once the node is inside |
+| `POST /api/leave_cs` | leave the critical section |
+| `POST /api/delay/{ms}` | delay before every message this node sends |
 

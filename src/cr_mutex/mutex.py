@@ -107,4 +107,4 @@ class Mutex:
         if self.state is State.WANTED and all(self.has_permission.values()):
             self.state = State.HELD
             self.granted.set()
-            self.log.info(f"HELD – entering CS (ts={self.my_request[0]})")
+            self.log.info(f"HELD - entering CS (ts={self.my_request[0]})")
