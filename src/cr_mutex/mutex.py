@@ -37,6 +37,24 @@ class Mutex:
         self.deferred: set[str] = set()
         self.granted = asyncio.Event()
 
+    @property
+    def peers(self) -> list[str]:
+        return sorted(self.has_permission)
+
+    def add_peer(self, j: str, has_permission: bool) -> None:
+        """A new pair {me, j} appears; overwrites anything left from j's earlier membership."""
+        self.has_permission[j] = has_permission
+        self.deferred.discard(j)
+        self.log.info(f"peer {j} added, permission={'mine' if has_permission else 'theirs'}")
+
+    def remove_peer(self, j: str) -> None:
+        """The pair {me, j} disappears together with its permission (j left or died)."""
+        if self.has_permission.pop(j, None) is None:
+            return
+        self.deferred.discard(j)
+        self.log.info(f"peer {j} removed")
+        self._check()  # j may have been the last one I was waiting for
+
     def request(self) -> None:
         """Start waiting for the CS; ask only for the permissions I don't hold."""
         if self.state is not State.IDLE:

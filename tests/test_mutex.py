@@ -38,8 +38,8 @@ class Net:
             i: Mutex(i, LamportClock(), self._send_from(i), log) for i in ids
         }
         for holder, other in holds if holds is not None else combinations(ids, 2):
-            self.nodes[holder].has_permission[other] = True
-            self.nodes[other].has_permission[holder] = False
+            self.nodes[holder].add_peer(other, has_permission=True)
+            self.nodes[other].add_peer(holder, has_permission=False)
 
     def __getitem__(self, node_id: str) -> Mutex:
         return self.nodes[node_id]
@@ -217,3 +217,63 @@ def test_rerequest_overtakes_the_reply_of_the_tricky_case():
     net[A].release()
     net.deliver_all()
     assert net[C].state is State.HELD
+
+
+def test_add_peer_with_permission_needs_no_messages():
+    net = Net(A, B)
+    assert net[A].peers == [B]
+
+    net[A].request()
+
+    assert net.sent() == []
+    assert net[A].state is State.HELD
+
+
+def test_add_peer_without_permission_requests_it():
+    net = Net(A, B)
+    net[B].request()
+    assert net.sent() == [(B, A, "REQUEST")]
+
+
+def test_add_peer_overwrites_a_stale_entry():
+    net = Net(A, B)
+    net[A].request()
+    net[B].request()
+    net.deliver_all()
+    assert net[A].deferred == {B}
+
+    net[A].add_peer(B, has_permission=True)  # B re-joined after a failure
+
+    assert net[A].deferred == set()
+    assert net[A].has_permission[B] is True
+
+
+def test_remove_peer_we_wait_for_grants_the_cs():
+    net = Net(A, B)
+    net[A].request()
+    net[B].request()
+    net.deliver_all()  # A is HELD and defers B
+
+    net[B].remove_peer(A)  # A left or died
+
+    assert net[B].peers == []
+    assert net[B].state is State.HELD
+
+
+def test_remove_peer_drops_its_deferred_request():
+    net = Net(A, B)
+    net[A].request()
+    net[B].request()
+    net.deliver_all()
+
+    net[A].remove_peer(B)
+    net[A].release()
+
+    assert net.sent() == []
+    assert net[A].peers == []
+
+
+def test_remove_unknown_peer_is_ignored():
+    net = Net(A)
+    net[A].remove_peer(B)
+    assert net[A].peers == []
