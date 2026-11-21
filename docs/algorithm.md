@@ -159,7 +159,7 @@ permission of {i, j} – impossible.
 
 Starting point: A, B, C are connected; A holds {A,B} and {A,C}, B holds {B,C}, C holds nothing.
 (This is what joining produces: B joined through A, then C joined; a newcomer starts with no
-permissions – see the membership section.)
+permissions – see [section 11](#11-join-and-leave).)
 
 | # | What happens | A holds | B holds | C holds |
 |---|---|---|---|---|
@@ -174,3 +174,88 @@ permissions – see the membership section.)
 | 8 | B leaves → REPLY to A. A holds everything → **A enters**. | AB, AC | BC | – |
 
 Order of entries in steps 4–8: B (ts=5) before A (ts=6), as section 7 says.
+
+## 11. Join and leave
+
+The group of nodes can change at run time. The algorithm needs only two extra operations:
+
+```
+add_peer(j, has_permission):    # a new pair {me, j} appears
+    has_permission[j] = has_permission
+    deferred.discard(j)
+
+remove_peer(j):                 # the pair {me, j} disappears, with its permission
+    delete has_permission[j]
+    deferred.discard(j)
+    check()                     # maybe j was the last one I was waiting for
+```
+
+A node starts **alone**: it has no pairs, so `check()` lets it into the CS at once.
+
+**Membership changes happen inside the critical section.** While a node is inside, nobody else
+is, so a join or leave cannot collide with a write or with another join/leave.
+
+**Join.** New node N joins through any member C:
+
+1. N sends `JOIN` to C.
+2. C enters the CS.
+3. C sends `ADD_PEER(N)` to all its peers and waits until each one has processed it. Each
+   does `add_peer(N, True)`: **the existing node holds the new permission**.
+4. C does `add_peer(N, True)` itself and sends `WELCOME(list of members, value)` to N.
+5. N stores the value and does `add_peer(p, False)` for every member: **N holds nothing**.
+6. C leaves the CS.
+
+So every new pair gets exactly one permission, on the side of the old member. Existing nodes
+are not slowed down by the newcomer (they already hold its permission); the newcomer asks for
+what it needs on its first request. C waits for all `ADD_PEER` confirmations in step 3, so
+when N sends its first REQUEST, every member already knows N.
+
+**Leave.** Node L enters the CS, sends `LEAVE` to all peers, and becomes a lone node again.
+Each receiver calls `remove_peer(L)`. L was inside, so it held all its permissions; they
+disappear together with the pairs, and no other pair is touched. A node that was waiting for L
+(L had deferred it) gets unblocked by the `check()` in `remove_peer`.
+
+## 12. Kill, revive and failures
+
+**Kill** simulates a crash without stopping the process: the node stops all node-to-node
+communication (it sends nothing and answers node messages with an error) and forgets its
+state, becoming a lone node. Its control API keeps working. **Revive** only turns
+communication back on; the node is still alone until it joins again with a normal `join`.
+Because `add_peer` overwrites old entries, re-joining needs no special handling.
+
+**Detection.** There is no heartbeat. A node X considers peer P dead when:
+
+- a message to P fails (no connection, timeout, error answer), or
+- X is waiting for P's permission and a periodic probe of P (every 2 s) fails. The probe is
+  needed because P may die *after* receiving X's REQUEST – then no send of X ever fails, and X
+  would wait forever.
+
+A node nobody talks to stays in the member lists until somebody tries to talk to it. Each node
+detects and recovers on its own; failures are not announced.
+
+**Recovery.** When X finds P dead:
+
+1. X asks all its other peers for their copy of the variable and keeps the newest one.
+2. X calls `remove_peer(P)`, exactly as if P had left.
+
+Step 2 keeps safety: only the pairs with P disappear, every other pair still has its one
+permission. The permissions P held are lost with it, which is fine – nobody needs them any more.
+
+Step 1 handles one case: **P died in the middle of a write**, after updating only some
+replicas. P was inside the CS, so it held *every* permission. Therefore every other node must
+ask P before it can enter the CS again, finds P dead, and synchronizes before entering. No
+update is lost.
+
+**Messages from non-members** are rejected (except `JOIN` and the expected `WELCOME`), and the
+sender treats the rejection like a failure and removes that peer. This keeps both sides of a
+pair consistent: if one side has dropped the pair, the other soon drops it too. Example: C dies
+during a join, after some members already added N. N never got `WELCOME`, so it is alone; the
+first message those members send to N is rejected, and they remove N.
+
+**Assumption.** At most one node fails at a time (the course guarantees this for the tests).
+Two simultaneous failures, e.g. P dying while X is still recovering from another failure, are
+not handled.
+
+**Known limitation.** After P dies in the middle of a write, `read` on a node that has not yet
+noticed the failure may return the previous value. Writes are always correct; only this read
+can be stale until that node next enters the CS.
