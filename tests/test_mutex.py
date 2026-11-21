@@ -5,8 +5,11 @@ which order messages are delivered, so every interleaving can be reproduced exac
 """
 
 import logging
+import random
 from dataclasses import dataclass, field
 from itertools import combinations
+
+import pytest
 
 from cr_mutex.clock import LamportClock
 from cr_mutex.mutex import Mutex, State
@@ -277,3 +280,49 @@ def test_remove_unknown_peer_is_ignored():
     net = Net(A)
     net[A].remove_peer(B)
     assert net[A].peers == []
+
+
+@pytest.mark.parametrize("seed", range(50))
+def test_random_interleavings_keep_mutual_exclusion(seed):
+    """Random requests, releases and delivery order; checked after every single step."""
+    rng = random.Random(seed)
+    ids = [f"10.0.0.{n}:8001" for n in range(1, 6)]
+    net = Net(*ids, holds=_random_holders(ids, rng))
+    requests_left = 40
+    entries = 0
+
+    for _ in range(10_000):
+        idle = [i for i in ids if net[i].state is State.IDLE]
+        held = [i for i in ids if net[i].state is State.HELD]
+        actions = []
+        if net.in_flight:
+            actions += ["deliver"] * 3
+        if idle and requests_left:
+            actions.append("request")
+        if held:
+            actions.append("release")
+        if not actions:
+            break
+
+        action = rng.choice(actions)
+        if action == "deliver":
+            net.deliver(rng.choice(net.in_flight))
+        elif action == "request":
+            net[rng.choice(idle)].request()
+            requests_left -= 1
+        else:
+            net[held[0]].release()
+            entries += 1
+
+        assert len([i for i in ids if net[i].state is State.HELD]) <= 1
+
+    # Nothing left to do: nobody may still be waiting (that would be a deadlock).
+    assert requests_left == 0
+    assert all(net[i].state is State.IDLE for i in ids)
+    assert entries == 40
+    for i, j in combinations(ids, 2):
+        assert net[i].has_permission[j] != net[j].has_permission[i]
+
+
+def _random_holders(ids, rng):
+    return [(i, j) if rng.random() < 0.5 else (j, i) for i, j in combinations(ids, 2)]
