@@ -32,8 +32,11 @@ def create_app(node: Node) -> FastAPI:
 
     @app.post("/api/write/{value}")
     async def write(value: int) -> dict:
-        await node.write(value)
-        return node.read()
+        return await node.write(value)
+
+    @app.post("/api/increment")
+    async def increment() -> dict:
+        return await node.increment()
 
     @app.post("/api/enter_cs")
     async def enter_cs() -> dict:

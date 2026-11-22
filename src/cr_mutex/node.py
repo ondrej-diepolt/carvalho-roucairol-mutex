@@ -119,11 +119,20 @@ class Node:
         """The local copy, no CS needed (D4)."""
         return {"value": self.value, "version": self.version}
 
-    async def write(self, value: int) -> None:
+    async def write(self, value: int) -> dict:
         """Set the variable on all nodes; the CS is released once every peer has it."""
         async with self._operation():
-            self._set_value(value, self.version + 1)
-            await self._broadcast("UPDATE", value=self.value, version=self.version)
+            return await self._replicate(value)
+
+    async def increment(self) -> dict:
+        """Read and write in one CS, so no other write can come in between (D5)."""
+        async with self._operation():
+            return await self._replicate(self.value + 1)
+
+    async def _replicate(self, value: int) -> dict:
+        self._set_value(value, self.version + 1)
+        await self._broadcast("UPDATE", **self.read())
+        return self.read()
 
     def _set_value(self, value: int, version: int) -> None:
         self.value, self.version = value, version
