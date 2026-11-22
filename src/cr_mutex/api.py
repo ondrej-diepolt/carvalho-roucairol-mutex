@@ -3,7 +3,7 @@
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
-from cr_mutex.node import Node, NodeError
+from cr_mutex.node import Node, NodeError, Rejected
 
 
 def create_app(node: Node) -> FastAPI:
@@ -12,6 +12,11 @@ def create_app(node: Node) -> FastAPI:
     @app.exception_handler(NodeError)
     async def node_error(request: Request, exc: NodeError) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+    @app.exception_handler(Rejected)
+    async def rejected(request: Request, exc: Rejected) -> JSONResponse:
+        node.log.warning(str(exc))
+        return JSONResponse(status_code=403, content={"detail": str(exc)})
 
     @app.post("/internal/message")
     async def message(body: dict) -> Response:

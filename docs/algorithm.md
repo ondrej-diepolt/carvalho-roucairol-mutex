@@ -258,6 +258,11 @@ pair consistent: if one side has dropped the pair, the other soon drops it too. 
 during a join, after some members already added N. N never got `WELCOME`, so it is alone; the
 first message those members send to N is rejected, and they remove N.
 
+A message may also be older than the membership it arrives in: D sends REQUEST to N slowly, N
+restarts and joins again, and only then the REQUEST arrives. N would answer REPLY although the
+permission of the new pair is with D. Therefore a member that adds N cancels everything it is
+still sending to N.
+
 **Assumption.** At most one node fails at a time (the course guarantees this for the tests).
 Two simultaneous failures, e.g. P dying while X is still recovering from another failure, are
 not handled.

@@ -17,6 +17,10 @@ class NodeError(Exception):
     """An operation that is not allowed in the node's current state."""
 
 
+class Rejected(NodeError):
+    """A message from a node that is not a member of this node's group."""
+
+
 class Node:
     def __init__(self, node_id: str, client: httpx.AsyncClient, log_dir: str | Path = "logs"):
         self.id = node_id
@@ -34,6 +38,7 @@ class Node:
         self._joining: int | None = None  # number of the running join attempt
         self._welcomed = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
+        self._sending: dict[str, set[asyncio.Task]] = {}  # messages on their way, by peer
 
     # --- messages ---
 
@@ -45,7 +50,11 @@ class Node:
         """
         message = {"type": type, "sender": self.id, "clock": self.clock.tick(), **data}
         self.log.info(f"send {type} to {peer}{_fmt(data)}")
-        return self._start(self._deliver(peer, message))
+        task = self._start(self._deliver(peer, message))
+        sending = self._sending.setdefault(peer, set())
+        sending.add(task)
+        task.add_done_callback(sending.discard)
+        return task
 
     def _start(self, coroutine: Coroutine) -> asyncio.Task:
         task = asyncio.create_task(coroutine)
@@ -61,7 +70,11 @@ class Node:
         delivered = await self.transport.send(peer, message)
         if not delivered:
             self.log.warning(f"send {message['type']} to {peer} failed")
+            self._peer_failed(peer)
         return delivered
+
+    def _peer_failed(self, peer: str) -> None:
+        self.mutex.remove_peer(peer)
 
     def on_message(self, message: dict) -> None:
         """Handle one incoming message. Runs without awaiting, so it is never interrupted."""
@@ -69,6 +82,8 @@ class Node:
         type, sender = message["type"], message["sender"]
         data = {k: v for k, v in message.items() if k not in ("type", "sender", "clock")}
         self.log.info(f"recv {type} from {sender}{_fmt(data)}")
+        if sender not in self.mutex.peers and type not in ("JOIN", "WELCOME"):
+            raise Rejected(f"rejected {type} from {sender}, not a member")
         if type == "REQUEST":
             self.mutex.on_request(sender, data["ts"])
         elif type == "REPLY":
@@ -78,7 +93,7 @@ class Node:
         elif type == "JOIN":
             self._start(self._admit(sender, data["attempt"]))
         elif type == "ADD_PEER":
-            self.mutex.add_peer(data["peer"], has_permission=True)
+            self._add_newcomer(data["peer"])
         elif type == "WELCOME":
             self._on_welcome(**data)
         elif type == "LEAVE":
@@ -185,15 +200,19 @@ class Node:
             self.mutex.remove_peer(newcomer)  # an entry from its earlier membership
             await self._broadcast("ADD_PEER", peer=newcomer)
             members = [*self.mutex.peers, self.id]
-            self.mutex.add_peer(newcomer, has_permission=True)
-            if not await self._send(
-                newcomer, "WELCOME", attempt=attempt, peers=members, **self.read()
-            ):
-                self.mutex.remove_peer(newcomer)
+            self._add_newcomer(newcomer)
+            await self._send(newcomer, "WELCOME", attempt=attempt, peers=members, **self.read())
+
+    def _add_newcomer(self, newcomer: str) -> None:
+        # Messages still on their way belong to its earlier membership, the new one must not
+        # receive them.
+        for task in list(self._sending.get(newcomer, ())):
+            task.cancel()
+        self.mutex.add_peer(newcomer, has_permission=True)
 
     def _on_welcome(self, attempt: int, peers: list[str], value: int, version: int) -> None:
         if attempt != self._joining:
-            raise NodeError("unexpected WELCOME")
+            raise Rejected(f"rejected WELCOME for join attempt {attempt}")
         self._joining = None
         self._set_value(value, version)
         for peer in peers:
