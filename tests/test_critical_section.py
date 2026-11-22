@@ -6,7 +6,7 @@ A, B, C = "10.0.0.1:8001", "10.0.0.2:8001", "10.0.0.3:8001"
 
 
 async def test_concurrent_enter_cs_over_http_with_delay(cluster):
-    c = cluster(3)
+    c = await cluster(3)
     inside = []
     entries = []
 
@@ -30,7 +30,7 @@ async def test_concurrent_enter_cs_over_http_with_delay(cluster):
 
 
 async def test_status_shows_state_and_permissions(cluster):
-    c = cluster(2)  # A holds {A,B}
+    c = await cluster(2)  # A holds {A,B}
     status = (await c.api(B, "GET", "status")).json()
     assert status["id"] == B
     assert status["state"] == "IDLE"
@@ -45,21 +45,21 @@ async def test_status_shows_state_and_permissions(cluster):
 
 
 async def test_enter_twice_or_leave_without_entering_is_refused(cluster):
-    c = cluster(1)
+    c = await cluster(1)
     assert (await c.api(A, "POST", "leave_cs")).status_code == 409
     assert (await c.api(A, "POST", "enter_cs")).status_code == 200
     assert (await c.api(A, "POST", "enter_cs")).status_code == 409
 
 
 async def test_delay_is_set_through_the_api(cluster):
-    c = cluster(1)
+    c = await cluster(1)
     assert (await c.api(A, "POST", "delay/1000")).status_code == 200
     assert c[A].transport.delay_ms == 1000
     assert (await c.api(A, "GET", "status")).json()["delay_ms"] == 1000
 
 
 async def test_messages_are_logged_with_lamport_time(cluster, tmp_path):
-    c = cluster(2)
+    c = await cluster(2)
     await c.api(B, "POST", "enter_cs")
 
     log_b = (tmp_path / "10.0.0.2_8001.log").read_text(encoding="utf-8")

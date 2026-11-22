@@ -197,18 +197,24 @@ is, so a join or leave cannot collide with a write or with another join/leave.
 
 **Join.** New node N joins through any member C:
 
-1. N sends `JOIN` to C.
-2. C enters the CS.
+1. N sends `JOIN(attempt)` to C. Until it has joined, N does not use its own CS.
+2. C enters the CS and asks N whether it still waits for this attempt. If not, it stops here.
 3. C sends `ADD_PEER(N)` to all its peers and waits until each one has processed it. Each
    does `add_peer(N, True)`: **the existing node holds the new permission**.
-4. C does `add_peer(N, True)` itself and sends `WELCOME(list of members, value)` to N.
-5. N stores the value and does `add_peer(p, False)` for every member: **N holds nothing**.
+4. C does `add_peer(N, True)` itself and sends `WELCOME(attempt, list of members, value)` to N.
+5. N checks that it is its current attempt, stores the value and does `add_peer(p, False)` for every member: **N holds nothing**.
 6. C leaves the CS.
 
 So every new pair gets exactly one permission, on the side of the old member. Existing nodes
 are not slowed down by the newcomer (they already hold its permission); the newcomer asks for
 what it needs on its first request. C waits for all `ADD_PEER` confirmations in step 3, so
 when N sends its first REQUEST, every member already knows N.
+
+The attempt number matters when C could not enter the CS for so long that N gave up and joined
+through somebody else. Admitting N a second time would give the old members permissions that N
+may already hold – two holders for one pair. With the number, the old JOIN is simply ignored.
+N must not be inside its own CS while it joins either: it would be in the CS without the
+permissions of the new pairs.
 
 **Leave.** Node L enters the CS, sends `LEAVE` to all peers, and becomes a lone node again.
 Each receiver calls `remove_peer(L)`. L was inside, so it held all its permissions; they

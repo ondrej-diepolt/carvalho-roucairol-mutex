@@ -8,7 +8,7 @@ async def api(c, node_id, method, path):
 
 
 async def test_increment_adds_one_on_every_replica(cluster):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "write/41")
 
     response = await api(c, B, "POST", "increment")
@@ -21,7 +21,7 @@ async def test_increment_adds_one_on_every_replica(cluster):
 async def test_no_increment_is_lost_with_5_nodes_and_message_delay(cluster):
     """Requirement S3: N nodes x K concurrent increments end at N*K on every replica."""
     k = 10
-    c = cluster(5)
+    c = await cluster(5)
     for i, node_id in enumerate(c.nodes):
         await api(c, node_id, "POST", f"delay/{i * 3}")  # different speeds, so orders mix
 
@@ -36,7 +36,7 @@ async def test_no_increment_is_lost_with_5_nodes_and_message_delay(cluster):
 
 
 async def test_concurrent_increments_called_on_one_node(cluster):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "delay/5")
 
     results = await asyncio.gather(*(api(c, A, "POST", "increment") for _ in range(5)))
@@ -46,7 +46,7 @@ async def test_concurrent_increments_called_on_one_node(cluster):
 
 
 async def test_concurrent_increments_in_a_manually_held_cs(cluster):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "enter_cs")
     await api(c, A, "POST", "delay/5")
 

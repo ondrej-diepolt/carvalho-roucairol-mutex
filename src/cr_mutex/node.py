@@ -1,14 +1,15 @@
 """A node: glues the mutex, Lamport clock, logging and transport together."""
 
 import asyncio
-from contextlib import AsyncExitStack, asynccontextmanager
+from collections.abc import Coroutine
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from pathlib import Path
 
 import httpx
 
 from cr_mutex.clock import LamportClock
 from cr_mutex.logging_setup import setup_logging
-from cr_mutex.mutex import Mutex, State
+from cr_mutex.mutex import Mutex
 from cr_mutex.transport import Transport
 
 
@@ -29,11 +30,14 @@ class Node:
         self._cs_lock = asyncio.Lock()  # one CS use at a time on this node
         self._manual_cs: AsyncExitStack | None = None  # set between enter_cs and leave_cs
         self._manual_lock = asyncio.Lock()  # enter_cs, leave_cs and operations inside take turns
+        self.join_timeout = 30  # seconds
+        self._joining: int | None = None  # number of the running join attempt
+        self._welcomed = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
 
     # --- messages ---
 
-    def _send(self, peer: str, type: str, **data) -> asyncio.Task:
+    def _send(self, peer: str, type: str, /, **data) -> asyncio.Task:
         """Stamp and log the message now, deliver it in the background.
 
         Called synchronously from the mutex, so the clock and the log order match the moment
@@ -41,18 +45,23 @@ class Node:
         """
         message = {"type": type, "sender": self.id, "clock": self.clock.tick(), **data}
         self.log.info(f"send {type} to {peer}{_fmt(data)}")
-        task = asyncio.create_task(self._deliver(peer, message))
-        self._tasks.add(task)
+        return self._start(self._deliver(peer, message))
+
+    def _start(self, coroutine: Coroutine) -> asyncio.Task:
+        task = asyncio.create_task(coroutine)
+        self._tasks.add(task)  # asyncio keeps only weak references to tasks
         task.add_done_callback(self._tasks.discard)
         return task
 
-    async def _broadcast(self, type: str, **data) -> None:
+    async def _broadcast(self, type: str, /, **data) -> None:
         """Send to all peers and wait until each one has processed the message."""
         await asyncio.gather(*[self._send(peer, type, **data) for peer in self.mutex.peers])
 
-    async def _deliver(self, peer: str, message: dict) -> None:
-        if not await self.transport.send(peer, message):
+    async def _deliver(self, peer: str, message: dict) -> bool:
+        delivered = await self.transport.send(peer, message)
+        if not delivered:
             self.log.warning(f"send {message['type']} to {peer} failed")
+        return delivered
 
     def on_message(self, message: dict) -> None:
         """Handle one incoming message. Runs without awaiting, so it is never interrupted."""
@@ -66,6 +75,12 @@ class Node:
             self.mutex.on_reply(sender)
         elif type == "UPDATE":
             self._on_update(data["value"], data["version"])
+        elif type == "JOIN":
+            self._start(self._admit(sender, data["attempt"]))
+        elif type == "ADD_PEER":
+            self.mutex.add_peer(data["peer"], has_permission=True)
+        elif type == "WELCOME":
+            self._on_welcome(**data)
         else:
             raise NodeError(f"unknown message type {type}")
 
@@ -88,8 +103,6 @@ class Node:
                 self.mutex.release()
 
     async def enter_cs(self) -> None:
-        if self.mutex.state is not State.IDLE:
-            raise NodeError("already in or waiting for the CS")
         async with self._manual_lock:
             if self._manual_cs is not None:
                 raise NodeError("already in the CS")
@@ -137,6 +150,56 @@ class Node:
     def _set_value(self, value: int, version: int) -> None:
         self.value, self.version = value, version
         self.log.info(f"value = {value} (version {version})")
+
+    async def join(self, member: str) -> None:
+        """Become a member of the group `member` is in."""
+        if member == self.id:
+            raise NodeError("a node cannot join itself")
+        if self._cs_lock.locked():
+            raise NodeError("the node is using its CS or already joining")
+        async with self._cs_lock:  # operations called meanwhile wait and run in the group
+            if self.mutex.peers:
+                raise NodeError("already in a group")
+            self._welcomed.clear()
+            self._joining = attempt = self.clock.tick()
+            try:
+                with suppress(TimeoutError):
+                    async with asyncio.timeout(self.join_timeout):
+                        if await self._send(member, "JOIN", attempt=attempt):
+                            await self._welcomed.wait()
+            finally:
+                self._joining = None
+            if not self._welcomed.is_set():
+                raise NodeError(f"{member} did not admit this node")
+        self.log.info(f"joined the group through {member}")
+
+    async def _admit(self, newcomer: str, attempt: int) -> None:
+        async with self._operation():
+            # The CS may have taken long: the newcomer may have given up or joined elsewhere.
+            state = await self.transport.get_state(newcomer)
+            if state is None or state["joining"] != attempt:
+                self.log.info(f"{newcomer} no longer waits for this join")
+                return
+            self.mutex.remove_peer(newcomer)  # an entry from its earlier membership
+            await self._broadcast("ADD_PEER", peer=newcomer)
+            members = [*self.mutex.peers, self.id]
+            self.mutex.add_peer(newcomer, has_permission=True)
+            if not await self._send(
+                newcomer, "WELCOME", attempt=attempt, peers=members, **self.read()
+            ):
+                self.mutex.remove_peer(newcomer)
+
+    def _on_welcome(self, attempt: int, peers: list[str], value: int, version: int) -> None:
+        if attempt != self._joining:
+            raise NodeError("unexpected WELCOME")
+        self._joining = None
+        self._set_value(value, version)
+        for peer in peers:
+            self.mutex.add_peer(peer, has_permission=False)
+        self._welcomed.set()
+
+    def internal_state(self) -> dict:
+        return {**self.read(), "joining": self._joining}
 
     # --- control ---
 

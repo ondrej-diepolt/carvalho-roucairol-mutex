@@ -20,7 +20,7 @@ def create_app(node: Node) -> FastAPI:
 
     @app.get("/internal/state")
     async def state() -> dict:
-        return node.read()
+        return node.internal_state()
 
     @app.get("/api/status")
     async def status() -> dict:
@@ -46,6 +46,11 @@ def create_app(node: Node) -> FastAPI:
     @app.post("/api/leave_cs")
     async def leave_cs() -> dict:
         await node.leave_cs()
+        return node.status()
+
+    @app.post("/api/join/{ip}/{port}")
+    async def join(ip: str, port: int) -> dict:
+        await node.join(f"{ip}:{port}")
         return node.status()
 
     @app.post("/api/delay/{ms}")

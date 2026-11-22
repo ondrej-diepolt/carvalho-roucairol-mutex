@@ -19,12 +19,12 @@ async def until(condition):
 
 
 async def test_variable_starts_at_zero(cluster):
-    c = cluster(1)
+    c = await cluster(1)
     assert await read(c, A) == {"value": 0, "version": 0}
 
 
 async def test_write_is_on_every_replica_when_it_answers(cluster):
-    c = cluster(3)
+    c = await cluster(3)
     await api(c, A, "POST", "delay/50")
 
     assert (await api(c, A, "POST", "write/42")).status_code == 200
@@ -35,7 +35,7 @@ async def test_write_is_on_every_replica_when_it_answers(cluster):
 
 
 async def test_writes_from_different_nodes_build_on_each_other(cluster):
-    c = cluster(3)
+    c = await cluster(3)
     for node_id, value in ((A, 1), (C, 2), (B, -3)):
         await api(c, node_id, "POST", f"write/{value}")
 
@@ -44,7 +44,7 @@ async def test_writes_from_different_nodes_build_on_each_other(cluster):
 
 
 async def test_concurrent_writes_leave_all_replicas_equal(cluster):
-    c = cluster(3)
+    c = await cluster(3)
     for node_id in (A, B, C):
         await api(c, node_id, "POST", "delay/20")
 
@@ -58,7 +58,7 @@ async def test_concurrent_writes_leave_all_replicas_equal(cluster):
 
 
 async def test_update_is_adopted_only_if_newer(cluster):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "write/5")
     await api(c, A, "POST", "write/6")  # version 2
 
@@ -76,7 +76,7 @@ async def test_update_is_adopted_only_if_newer(cluster):
 
 
 async def test_write_waits_for_the_cs_held_by_another_node(cluster):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "enter_cs")
 
     write = asyncio.create_task(api(c, B, "POST", "write/7"))
@@ -89,7 +89,7 @@ async def test_write_waits_for_the_cs_held_by_another_node(cluster):
 
 
 async def test_write_in_a_manually_held_cs_does_not_acquire_again(cluster):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "enter_cs")
 
     assert (await api(c, A, "POST", "write/7")).status_code == 200
@@ -101,7 +101,7 @@ async def test_write_in_a_manually_held_cs_does_not_acquire_again(cluster):
 
 
 async def test_write_called_while_enter_cs_waits_runs_inside_it(cluster):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "enter_cs")
     enter = asyncio.create_task(api(c, B, "POST", "enter_cs"))
     await until(lambda: c[A].mutex.deferred == {B})
@@ -115,8 +115,20 @@ async def test_write_called_while_enter_cs_waits_runs_inside_it(cluster):
     assert c[B].mutex.state.name == "HELD"
 
 
+async def test_enter_cs_waits_for_a_running_write(cluster):
+    c = await cluster(2)
+    await api(c, A, "POST", "delay/100")
+    write = asyncio.create_task(api(c, A, "POST", "write/7"))
+    await until(lambda: c[A].value == 7)
+
+    assert (await api(c, A, "POST", "enter_cs")).status_code == 200
+
+    assert (await write).status_code == 200
+    assert c[A].mutex.state.name == "HELD"
+
+
 async def test_leave_cs_waits_for_a_running_write(cluster):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "enter_cs")
     await api(c, A, "POST", "delay/100")
     write = asyncio.create_task(api(c, A, "POST", "write/7"))
@@ -130,7 +142,7 @@ async def test_leave_cs_waits_for_a_running_write(cluster):
 
 
 async def test_leave_cs_twice_while_a_write_runs_is_refused(cluster):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "enter_cs")
     await api(c, A, "POST", "delay/100")
     write = asyncio.create_task(api(c, A, "POST", "write/7"))
@@ -143,7 +155,7 @@ async def test_leave_cs_twice_while_a_write_runs_is_refused(cluster):
 
 
 async def test_leave_cs_does_not_interrupt_a_write_that_took_the_cs_itself(cluster):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "delay/100")
     write = asyncio.create_task(api(c, A, "POST", "write/7"))
     await until(lambda: c[A].value == 7)
@@ -155,23 +167,23 @@ async def test_leave_cs_does_not_interrupt_a_write_that_took_the_cs_itself(clust
 
 
 async def test_status_and_internal_state_show_the_variable(cluster):
-    c = cluster(1)
+    c = await cluster(1)
     await api(c, A, "POST", "write/8")
 
     status = (await api(c, A, "GET", "status")).json()
     assert (status["value"], status["version"]) == (8, 1)
     state = await c.client.get(f"http://{A}/internal/state")
-    assert state.json() == {"value": 8, "version": 1}
+    assert state.json() == {"value": 8, "version": 1, "joining": None}
 
 
 async def test_write_refuses_a_value_that_is_not_an_integer(cluster):
-    c = cluster(1)
+    c = await cluster(1)
     assert (await api(c, A, "POST", "write/abc")).status_code == 422
     assert await read(c, A) == {"value": 0, "version": 0}
 
 
 async def test_variable_changes_are_logged_on_the_writer_and_the_replicas(cluster, tmp_path):
-    c = cluster(2)
+    c = await cluster(2)
     await api(c, A, "POST", "write/42")
 
     log_a = (tmp_path / "10.0.0.1_8001.log").read_text(encoding="utf-8")
