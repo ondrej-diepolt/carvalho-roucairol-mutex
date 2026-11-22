@@ -81,6 +81,8 @@ class Node:
             self.mutex.add_peer(data["peer"], has_permission=True)
         elif type == "WELCOME":
             self._on_welcome(**data)
+        elif type == "LEAVE":
+            self.mutex.remove_peer(sender)
         else:
             raise NodeError(f"unknown message type {type}")
 
@@ -197,6 +199,20 @@ class Node:
         for peer in peers:
             self.mutex.add_peer(peer, has_permission=False)
         self._welcomed.set()
+
+    async def leave(self) -> None:
+        """Leave the group; inside the CS, so the pairs disappear with permissions held here."""
+        async with self._operation():
+            if not self.mutex.peers:
+                raise NodeError("not in a group")
+            await self._broadcast("LEAVE")
+            self._reset()
+        self.log.info("left the group")
+
+    def _reset(self) -> None:
+        """Become a lone node."""
+        for peer in self.mutex.peers:
+            self.mutex.remove_peer(peer)
 
     def internal_state(self) -> dict:
         return {**self.read(), "joining": self._joining}

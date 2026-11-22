@@ -7,8 +7,8 @@ Author: Ondřej Diepolt (DIEPOOND)
 
 ## Status
 
-Nodes join a group over REST, exclude each other from the critical section and replicate the
-shared variable. Leave and failure handling are not implemented yet.
+Nodes join and leave a group over REST, exclude each other from the critical section and
+replicate the shared variable. Failure handling is not implemented yet.
 
 ## Documentation
 
@@ -50,6 +50,7 @@ curl http://127.0.0.1:8001/api/read
 curl -X POST http://127.0.0.1:8001/api/write/42
 curl -X POST http://127.0.0.1:8001/api/increment
 curl -X POST http://127.0.0.1:8002/api/join/127.0.0.1/8001    # 8002 joins through 8001
+curl -X POST http://127.0.0.1:8002/api/leave
 curl -X POST http://127.0.0.1:8001/api/enter_cs
 curl -X POST http://127.0.0.1:8001/api/leave_cs
 curl -X POST http://127.0.0.1:8001/api/delay/1000    # delay every sent message by 1000 ms
@@ -64,5 +65,6 @@ curl -X POST http://127.0.0.1:8001/api/delay/1000    # delay every sent message 
 | `POST /api/enter_cs` | enter the critical section; answers once the node is inside |
 | `POST /api/leave_cs` | leave the critical section, after an operation running inside it has finished |
 | `POST /api/join/{ip}/{port}` | join the group of that node; the node must be alone and outside its CS |
+| `POST /api/leave` | leave the group; the node stays running, alone |
 | `POST /api/delay/{ms}` | delay before every message this node sends |
 

@@ -53,6 +53,11 @@ def create_app(node: Node) -> FastAPI:
         await node.join(f"{ip}:{port}")
         return node.status()
 
+    @app.post("/api/leave")
+    async def leave() -> dict:
+        await node.leave()
+        return node.status()
+
     @app.post("/api/delay/{ms}")
     async def delay(ms: int) -> dict:
         node.set_delay(ms)
