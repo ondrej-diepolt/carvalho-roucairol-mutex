@@ -7,8 +7,8 @@ Author: Ondřej Diepolt (DIEPOOND)
 
 ## Status
 
-A single node runs and enters the critical section over REST. Shared variable, join/leave and
-failure handling are not implemented yet.
+A single node runs, enters the critical section and reads and writes the shared variable over
+REST. Join/leave and failure handling are not implemented yet.
 
 ## Documentation
 
@@ -45,6 +45,8 @@ and to `logs/<ip>_<port>.log`; every line starts with the Lamport time and the n
 
 ```bash
 curl http://127.0.0.1:8001/api/status
+curl http://127.0.0.1:8001/api/read
+curl -X POST http://127.0.0.1:8001/api/write/42
 curl -X POST http://127.0.0.1:8001/api/enter_cs
 curl -X POST http://127.0.0.1:8001/api/leave_cs
 curl -X POST http://127.0.0.1:8001/api/delay/1000    # delay every sent message by 1000 ms
@@ -52,8 +54,10 @@ curl -X POST http://127.0.0.1:8001/api/delay/1000    # delay every sent message 
 
 | Call | Effect |
 |---|---|
-| `GET /api/status` | ID, Lamport clock, state, peers with permissions, deferred requests, delay |
+| `GET /api/status` | ID, Lamport clock, state, peers with permissions, deferred requests, variable, delay |
+| `GET /api/read` | the node's copy of the shared variable and its version |
+| `POST /api/write/{value}` | write the shared variable; answers once every node has the new value |
 | `POST /api/enter_cs` | enter the critical section; answers once the node is inside |
-| `POST /api/leave_cs` | leave the critical section |
+| `POST /api/leave_cs` | leave the critical section, after a write running inside it has finished |
 | `POST /api/delay/{ms}` | delay before every message this node sends |
 

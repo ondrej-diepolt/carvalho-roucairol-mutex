@@ -18,9 +18,22 @@ def create_app(node: Node) -> FastAPI:
         node.on_message(body)
         return Response(status_code=200)  # 200 = processed, the sender's ACK
 
+    @app.get("/internal/state")
+    async def state() -> dict:
+        return node.read()
+
     @app.get("/api/status")
     async def status() -> dict:
         return node.status()
+
+    @app.get("/api/read")
+    async def read() -> dict:
+        return node.read()
+
+    @app.post("/api/write/{value}")
+    async def write(value: int) -> dict:
+        await node.write(value)
+        return node.read()
 
     @app.post("/api/enter_cs")
     async def enter_cs() -> dict:
