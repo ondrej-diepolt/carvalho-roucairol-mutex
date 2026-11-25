@@ -10,7 +10,7 @@ Author: Ondřej Diepolt (DIEPOOND)
 Nodes join and leave a group over REST, exclude each other from the critical section and
 replicate the shared variable. A killed node is detected by the others (failed send, or a
 probe while waiting for the CS) and can come back with revive + join. Demo scenarios for the
-FAQ tests run on localhost; running on VMs is not prepared yet.
+FAQ tests run on localhost or on 5 nodes spread over the laptop and 2 VMs.
 
 ## Documentation
 
@@ -104,6 +104,17 @@ be inspected; stop them with `scripts/stop_nodes.sh`.
 | `scenario_delay.sh [ms]` | the same with every message of node 2 delayed by 1000 ms |
 | `scenario_kill.sh` | node 3 is killed inside the CS while two nodes wait; they notice it by probing, the others on their next send; node 3 returns with revive + join |
 | `scenario_counter.sh [K]` | all 5 nodes increment K times at once with message delays; every node ends at 5·K |
+
+### On 3 machines (laptop + 2 VMs)
+
+```bash
+export NODES_CONF=scripts/nodes.vm.conf.sh    # all scripts now use the VM addresses
+scripts/deploy.sh dsv@192.168.56.101          # copy + install the project (after code changes)
+scripts/scenario_kill.sh                      # the scenarios work the same way
+```
+
+Nodes on the VMs are started over ssh in tmux. Topology, the checklist for the presentation
+and how the VMs were built: [`deploy/vm/README.md`](deploy/vm/README.md).
 
 ### Logs
 

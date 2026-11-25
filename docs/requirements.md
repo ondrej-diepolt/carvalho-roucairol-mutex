@@ -69,5 +69,5 @@ Details and reasoning: `docs/algorithm.md`.
 | # | Question | Status |
 |---|---|---|
 | Q1 | Exact archive name: how to write `<specifikace_prace>` for this spec (e.g. `diepoond_ME_Ca.Ro_Python.REST_var.zip`)? | ask the teacher / check MS Teams table |
-| Q2 | Does the course provide a VM image, or do we build Debian VMs ourselves? | ask before step 9 |
+| Q2 | Does the course provide a VM image, or do we build Debian VMs ourselves? | **resolved:** the course image `Deb13_amd64_DSV_6.0i` (Debian 13, Python 3.13, host-only network included); two VMs built from it, see `deploy/vm/README.md` |
 | Q3 | GitLab CI has no runner for the project yet (and students cannot change runner settings). | teachers will enable runners later; until then every commit is checked locally with `ruff check .` and `pytest` |
