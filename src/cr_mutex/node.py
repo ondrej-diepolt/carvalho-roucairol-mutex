@@ -83,10 +83,27 @@ class Node:
             self.log.info(f"send {message['type']} to {peer} dropped, the node was killed")
         else:
             self.log.warning(f"send {message['type']} to {peer} failed")
-            self._peer_failed(peer)
+            await self._peer_failed(peer)
         return False
 
-    def _peer_failed(self, peer: str) -> None:
+    async def _peer_failed(self, peer: str) -> None:
+        """Drop a dead peer, after taking the newest copy of the variable from the others.
+
+        The peer may have died in the middle of a write, having updated only some replicas.
+        It was in the CS then, so it held every permission: every node must contact it before
+        entering the CS again, finds it dead here, and synchronizes before it can enter.
+        """
+        if peer not in self.mutex.peers:
+            return
+        life = self._life
+        others = [p for p in self.mutex.peers if p != peer]
+        states = await asyncio.gather(*(self.transport.get_state(p) for p in others))
+        if life != self._life:
+            return  # killed meanwhile, the group is gone
+        for other, state in zip(others, states, strict=True):
+            if state is not None and state["version"] > self.version:
+                self.log.info(f"synchronized from {other}")
+                self._set_value(state["value"], state["version"])
         self.mutex.remove_peer(peer)
 
     def on_message(self, message: dict) -> None:
@@ -160,7 +177,7 @@ class Node:
         for j, state in zip(missing, states, strict=True):
             if state is None and j in self.mutex.peers:  # it may have left meanwhile
                 self.log.warning(f"probe of {j} failed")
-                self._peer_failed(j)
+                await self._peer_failed(j)
 
     def _check_alive(self, life: int) -> None:
         if life != self._life:
