@@ -39,6 +39,7 @@ class Node:
         self._manual_cs: AsyncExitStack | None = None  # set between enter_cs and leave_cs
         self._manual_lock = asyncio.Lock()  # enter_cs, leave_cs and operations inside take turns
         self.join_timeout = 30  # seconds
+        self.probe_interval = 2.0  # seconds between probes while waiting for the CS
         self._joining: int | None = None  # number of the running join attempt
         self._welcomed = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
@@ -129,7 +130,7 @@ class Node:
         async with self._cs_lock:
             self._check_alive(life)  # killed while waiting for the lock
             self.mutex.request()
-            await self.mutex.granted.wait()
+            await self._wait_for_permissions(life)
             self._check_alive(life)  # woken up by the kill, not granted
             try:
                 yield
@@ -137,6 +138,29 @@ class Node:
                 if life == self._life:  # after a kill the mutex was reset, nothing to release
                     self.mutex.release()
             self._check_alive(life)  # killed inside the CS: the operation did not complete
+
+    async def _wait_for_permissions(self, life: int) -> None:
+        """Wait until the mutex grants the CS, probing the peers I wait for meanwhile (D8).
+
+        A peer that dies after receiving my REQUEST makes no send of mine fail, I have
+        nothing more to send it. Without the probe I would wait for its REPLY forever.
+        """
+        while not self.mutex.granted.is_set():
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self.mutex.granted.wait(), self.probe_interval)
+                return
+            await self._probe_missing(life)
+
+    async def _probe_missing(self, life: int) -> None:
+        missing = [j for j, has in self.mutex.has_permission.items() if not has]
+        self.log.info(f"probing {missing}")
+        states = await asyncio.gather(*(self.transport.get_state(j) for j in missing))
+        if life != self._life:
+            return  # killed meanwhile: the probes failed because of me
+        for j, state in zip(missing, states, strict=True):
+            if state is None and j in self.mutex.peers:  # it may have left meanwhile
+                self.log.warning(f"probe of {j} failed")
+                self._peer_failed(j)
 
     def _check_alive(self, life: int) -> None:
         if life != self._life:

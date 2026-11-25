@@ -31,6 +31,7 @@ class Cluster:
 
     def add(self, node_id: str) -> Node:
         node = Node(node_id, self.client, log_dir=self.log_dir)
+        node.probe_interval = 0.05  # a test waiting for a dead peer must not take seconds
         self.router.apps[node_id] = httpx.ASGITransport(app=create_app(node))
         self.nodes[node_id] = node
         return node
