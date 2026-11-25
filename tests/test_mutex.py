@@ -282,6 +282,29 @@ def test_remove_unknown_peer_is_ignored():
     assert net[A].peers == []
 
 
+@pytest.mark.parametrize("state", [State.WANTED, State.HELD])
+def test_reset_forgets_everything_without_sending_or_entering(state):
+    net = Net(A, B)
+    if state is State.HELD:
+        net[A].request()
+        net[B].request()
+        net.deliver_all()  # A is HELD and defers B
+    else:
+        net[B].request()  # B waits for A's permission
+    node = A if state is State.HELD else B
+    assert net[node].state is state
+    net.in_flight.clear()
+
+    net[node].reset()  # the node was killed
+
+    assert net[node].peers == []
+    assert net[node].deferred == set()
+    assert net[node].state is State.IDLE  # a WANTED node must not enter just because it is alone
+    assert net.sent() == []
+    net[node].request()
+    assert net[node].state is State.HELD  # a lone node again
+
+
 @pytest.mark.parametrize("seed", range(50))
 def test_random_interleavings_keep_mutual_exclusion(seed):
     """Random requests, releases and delivery order; checked after every single step."""

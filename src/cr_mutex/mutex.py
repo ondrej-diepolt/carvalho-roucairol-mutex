@@ -55,6 +55,17 @@ class Mutex:
         self.log.info(f"peer {j} removed")
         self._check()  # j may have been the last one I was waiting for
 
+    def reset(self) -> None:
+        """Forget all pairs and any CS use, without replying to anybody (the node was killed).
+
+        Unlike removing the peers one by one, a WANTED node does not enter the CS.
+        """
+        self.has_permission.clear()
+        self.deferred.clear()
+        self.state = State.IDLE
+        self.my_request = None
+        self.log.info("mutex reset: no peers, IDLE")
+
     def request(self) -> None:
         """Start waiting for the CS; ask only for the permissions I don't hold."""
         if self.state is not State.IDLE:

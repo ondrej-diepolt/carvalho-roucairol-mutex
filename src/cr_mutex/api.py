@@ -18,13 +18,19 @@ def create_app(node: Node) -> FastAPI:
         node.log.warning(str(exc))
         return JSONResponse(status_code=403, content={"detail": str(exc)})
 
+    # A killed node answers node-to-node traffic with 503, as if it were not there.
+
     @app.post("/internal/message")
     async def message(body: dict) -> Response:
+        if node.killed:
+            return Response(status_code=503)
         node.on_message(body)
         return Response(status_code=200)  # 200 = processed, the sender's ACK
 
-    @app.get("/internal/state")
-    async def state() -> dict:
+    @app.get("/internal/state", response_model=None)
+    async def state() -> dict | Response:
+        if node.killed:
+            return Response(status_code=503)
         return node.internal_state()
 
     @app.get("/api/status")
@@ -61,6 +67,16 @@ def create_app(node: Node) -> FastAPI:
     @app.post("/api/leave")
     async def leave() -> dict:
         await node.leave()
+        return node.status()
+
+    @app.post("/api/kill")
+    async def kill() -> dict:
+        await node.kill()
+        return node.status()
+
+    @app.post("/api/revive")
+    async def revive() -> dict:
+        node.revive()
         return node.status()
 
     @app.post("/api/delay/{ms}")

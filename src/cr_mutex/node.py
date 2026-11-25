@@ -21,6 +21,10 @@ class Rejected(NodeError):
     """A message from a node that is not a member of this node's group."""
 
 
+class Killed(NodeError):
+    """The node was killed while the operation was waiting or running."""
+
+
 class Node:
     def __init__(self, node_id: str, client: httpx.AsyncClient, log_dir: str | Path = "logs"):
         self.id = node_id
@@ -39,6 +43,10 @@ class Node:
         self._welcomed = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
         self._sending: dict[str, set[asyncio.Task]] = {}  # messages on their way, by peer
+        self._admissions: set[asyncio.Task] = set()  # running _admit() tasks
+        # Every kill starts a new life. Work started in an earlier life must not change the
+        # state of the new one, so it compares the life it started in with the current one.
+        self._life = 0
 
     # --- messages ---
 
@@ -50,7 +58,7 @@ class Node:
         """
         message = {"type": type, "sender": self.id, "clock": self.clock.tick(), **data}
         self.log.info(f"send {type} to {peer}{_fmt(data)}")
-        task = self._start(self._deliver(peer, message))
+        task = self._start(self._deliver(peer, message, self._life))
         sending = self._sending.setdefault(peer, set())
         sending.add(task)
         task.add_done_callback(sending.discard)
@@ -66,12 +74,16 @@ class Node:
         """Send to all peers and wait until each one has processed the message."""
         await asyncio.gather(*[self._send(peer, type, **data) for peer in self.mutex.peers])
 
-    async def _deliver(self, peer: str, message: dict) -> bool:
+    async def _deliver(self, peer: str, message: dict, life: int) -> bool:
         delivered = await self.transport.send(peer, message)
-        if not delivered:
+        if delivered:
+            return True
+        if life != self._life:
+            self.log.info(f"send {message['type']} to {peer} dropped, the node was killed")
+        else:
             self.log.warning(f"send {message['type']} to {peer} failed")
             self._peer_failed(peer)
-        return delivered
+        return False
 
     def _peer_failed(self, peer: str) -> None:
         self.mutex.remove_peer(peer)
@@ -91,7 +103,9 @@ class Node:
         elif type == "UPDATE":
             self._on_update(data["value"], data["version"])
         elif type == "JOIN":
-            self._start(self._admit(sender, data["attempt"]))
+            task = self._start(self._admit(sender, data["attempt"]))
+            self._admissions.add(task)
+            task.add_done_callback(self._admissions.discard)
         elif type == "ADD_PEER":
             self._add_newcomer(data["peer"])
         elif type == "WELCOME":
@@ -111,13 +125,22 @@ class Node:
 
     @asynccontextmanager
     async def critical_section(self):
+        life = self._life
         async with self._cs_lock:
+            self._check_alive(life)  # killed while waiting for the lock
             self.mutex.request()
             await self.mutex.granted.wait()
+            self._check_alive(life)  # woken up by the kill, not granted
             try:
                 yield
             finally:
-                self.mutex.release()
+                if life == self._life:  # after a kill the mutex was reset, nothing to release
+                    self.mutex.release()
+            self._check_alive(life)  # killed inside the CS: the operation did not complete
+
+    def _check_alive(self, life: int) -> None:
+        if life != self._life:
+            raise Killed("the node was killed")
 
     async def enter_cs(self) -> None:
         async with self._manual_lock:
@@ -140,7 +163,9 @@ class Node:
         """The CS for one operation: the manually held one if there is one, else its own."""
         async with self._manual_lock:
             if self._manual_cs is not None:
+                life = self._life
                 yield
+                self._check_alive(life)
                 return
         async with self.critical_section():
             yield
@@ -179,6 +204,7 @@ class Node:
                 raise NodeError("already in a group")
             self._welcomed.clear()
             self._joining = attempt = self.clock.tick()
+            life = self._life
             try:
                 with suppress(TimeoutError):
                     async with asyncio.timeout(self.join_timeout):
@@ -186,6 +212,7 @@ class Node:
                             await self._welcomed.wait()
             finally:
                 self._joining = None
+            self._check_alive(life)
             if not self._welcomed.is_set():
                 raise NodeError(f"{member} did not admit this node")
         self.log.info(f"joined the group through {member}")
@@ -236,6 +263,38 @@ class Node:
     def internal_state(self) -> dict:
         return {**self.read(), "joining": self._joining}
 
+    # --- kill and revive ---
+
+    @property
+    def killed(self) -> bool:
+        return not self.transport.enabled
+
+    async def kill(self) -> None:
+        """Simulate a crash: cut node-to-node communication and forget the group.
+
+        The process and the control API keep running. Everything the node was doing in the
+        group is abandoned: operations waiting for or inside the CS and a running join fail,
+        an admission stops, messages still on their way are dropped.
+        """
+        self.transport.kill()
+        self._life += 1
+        for task in list(self._admissions):
+            task.cancel()
+        self.mutex.reset()
+        self.mutex.granted.set()  # wakes operations waiting for the CS, they see the kill
+        self._joining = None
+        self._welcomed.set()  # wakes a join waiting for WELCOME, it sees the kill
+        self.log.warning("killed: node-to-node communication cut, group forgotten")
+        if self._manual_cs is not None:  # leave the CS held by enter_cs, freeing its lock
+            stack, self._manual_cs = self._manual_cs, None
+            with suppress(Killed):
+                await stack.aclose()
+
+    def revive(self) -> None:
+        """Restore communication only; the node stays alone until it joins again."""
+        self.transport.revive()
+        self.log.warning("revived: communication restored, alone until join")
+
     # --- control ---
 
     def set_delay(self, ms: int) -> None:
@@ -251,7 +310,7 @@ class Node:
             "deferred": sorted(self.mutex.deferred),
             **self.read(),
             "delay_ms": self.transport.delay_ms,
-            "killed": not self.transport.enabled,
+            "killed": self.killed,
         }
 
 

@@ -118,3 +118,27 @@ async def test_kill_during_the_delay_stops_the_message(monkeypatch):
 
     assert await transport.send(PEER, MESSAGE) is False
     assert seen == []
+
+
+async def test_kill_and_revive_during_the_delay_still_stop_the_message(monkeypatch):
+    seen = []
+    transport = make_transport(lambda request: seen.append(request) or httpx.Response(200))
+    transport.delay_ms = 1000
+
+    async def killed_and_revived_while_sleeping(seconds):
+        transport.kill()
+        transport.revive()
+
+    monkeypatch.setattr(transport_module.asyncio, "sleep", killed_and_revived_while_sleeping)
+
+    assert await transport.send(PEER, MESSAGE) is False
+    assert seen == []
+    assert transport.enabled is True
+
+
+async def test_kill_disables_and_revive_enables():
+    transport = make_transport(lambda request: httpx.Response(200))
+    transport.kill()
+    assert await transport.send(PEER, MESSAGE) is False
+    transport.revive()
+    assert await transport.send(PEER, MESSAGE) is True

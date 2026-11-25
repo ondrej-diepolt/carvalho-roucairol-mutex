@@ -229,6 +229,13 @@ state, becoming a lone node. Its control API keeps working. **Revive** only turn
 communication back on; the node is still alone until it joins again with a normal `join`.
 Because `add_peer` overwrites old entries, re-joining needs no special handling.
 
+A kill abandons everything the node was doing in the group, as a crash would: operations
+waiting for the CS or running inside it fail, a CS held by `enter_cs` is left, a running join
+fails and a running admission of a newcomer stops. Messages still waiting out their delay are
+dropped, even if `revive` comes before the delay ends – otherwise the revived node could send
+e.g. a REPLY that belongs to its old membership. The node implements this with a "life"
+counter that every kill increases; work started in an earlier life does not touch the new one.
+
 **Detection.** There is no heartbeat. A node X considers peer P dead when:
 
 - a message to P fails (no connection, timeout, error answer), or
