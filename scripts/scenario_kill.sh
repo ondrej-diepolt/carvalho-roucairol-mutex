@@ -37,7 +37,7 @@ check "nodes 1, 2, 4, 5 form the group" group_is 1 2 4 5
 check "nodes 1, 2, 4, 5 read 4" values_are 4 1 2 4 5
 
 say "How node 1 noticed (its log)"
-grep -E "probe of|failed|removed" "$LOG_DIR/$(ip_of 1)_$(port_of 1).log" | sed 's/^/  /'
+log_of 1 | grep -E "probe of|failed|removed" | sed 's/^/  /'
 
 say "Revive node 3: it is alone until it joins again, here through node 5"
 quiet 3 POST revive

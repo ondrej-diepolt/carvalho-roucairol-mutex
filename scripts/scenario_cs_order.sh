@@ -39,7 +39,7 @@ wait
 
 say "Order of the entries (the value an increment got tells when it entered)"
 for n in "${ASKING[@]}"; do
-    ts=$(grep -o "WANTED ts=[0-9]*" "$LOG_DIR/$(ip_of "$n")_$(port_of "$n").log" | tail -1 | cut -d= -f2)
+    ts=$(log_of "$n" | grep -o "WANTED ts=[0-9]*" | tail -1 | cut -d= -f2)
     value=$(json 's["value"]' < "$TMP/$n")
     echo "$value $n $ts $(id_of "$n") $(cat "$TMP/$n.time")"
 done | sort -n > "$TMP/entries"

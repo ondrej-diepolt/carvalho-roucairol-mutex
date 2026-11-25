@@ -1,7 +1,11 @@
 # Shared helpers, sourced by the other scripts. Nodes are numbered 1..N as in nodes.conf.sh.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-source "$ROOT/scripts/nodes.conf.sh"
+# NODES_CONF picks another address list, e.g. scripts/nodes.vm.conf.sh (relative to the project).
+NODES_CONF=${NODES_CONF:-scripts/nodes.conf.sh}
+[ -f "$NODES_CONF" ] || NODES_CONF="$ROOT/$NODES_CONF"
+SSH_USER="" LOCAL_IP="" REMOTE_DIR=dsva
+source "$NODES_CONF"
 LOG_DIR="$ROOT/logs"
 PID_DIR="$LOG_DIR/pids"
 
@@ -21,6 +25,23 @@ port_of() { local a=(${NODES[$(($1 - 1))]}); echo "${a[1]}"; }
 id_of()   { echo "$(ip_of "$1"):$(port_of "$1")"; }
 url_of()  { echo "http://$(id_of "$1")"; }
 node_count() { echo "${#NODES[@]}"; }
+
+# is_remote <node>: the node runs on another machine and is started over ssh.
+is_remote() {
+    local ip; ip=$(ip_of "$1")
+    [ -n "$SSH_USER" ] && [ "$ip" != "$LOCAL_IP" ] && [[ $ip != 127.* ]]
+}
+ssh_of() { echo "$SSH_USER@$(ip_of "$1")"; }
+
+# log_of <node>: print the node's log, wherever the node runs.
+log_of() {
+    local file; file="$(ip_of "$1")_$(port_of "$1").log"
+    if is_remote "$1"; then
+        ssh "$(ssh_of "$1")" "cat '$REMOTE_DIR/logs/$file'"
+    else
+        cat "$LOG_DIR/$file"
+    fi
+}
 
 # api <node> <METHOD> <path>: call the control API, print the JSON answer and the HTTP status.
 api() {
@@ -67,7 +88,7 @@ show() {
     for n in "$@"; do
         printf '  node %s  ' "$n"
         curl -s "$(url_of "$n")/api/status" | json "
-            f'{s[\"id\"]:<16} {s[\"state\"]:<6} value={s[\"value\"]:<3} '
+            f'{s[\"id\"]:<20} {s[\"state\"]:<6} value={s[\"value\"]:<3} '
             f'peers={len(s[\"peers\"])} (holds {sum(s[\"peers\"].values())})  '
             f'deferred={[d.split(\":\")[-1] for d in s[\"deferred\"]]}'
             + ('  KILLED' if s['killed'] else '')"
