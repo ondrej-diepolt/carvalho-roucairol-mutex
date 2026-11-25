@@ -32,6 +32,11 @@ quiet() {
     curl -s -o /dev/null -X "$2" "$(url_of "$1")/api/$3"
 }
 
+# quiet_ok <node> <METHOD> <path>: the same, succeeding only if the node answered 200.
+quiet_ok() {
+    [ "$(curl -s -o /dev/null -w '%{http_code}' -X "$2" "$(url_of "$1")/api/$3")" = 200 ]
+}
+
 # wait_until <seconds> <command...>: retry the command until it succeeds.
 wait_until() {
     local deadline=$((SECONDS + $1)); shift
@@ -42,3 +47,69 @@ wait_until() {
 }
 
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+
+# --- for the scenarios ---
+
+# fresh_nodes: stop whatever runs and start all nodes again, with empty logs.
+fresh_nodes() {
+    "$ROOT/scripts/stop_nodes.sh" > /dev/null
+    "$ROOT/scripts/start_nodes.sh"
+}
+
+# json <python expression over s>: read JSON on stdin, print the expression.
+json() { "$PYTHON" -c "import json, sys; s = json.load(sys.stdin); print($1)"; }
+
+value_of() { curl -s "$(url_of "$1")/api/read" | json 's["value"]'; }
+
+# show <node...>: one status line per node.
+show() {
+    local n
+    for n in "$@"; do
+        printf '  node %s  ' "$n"
+        curl -s "$(url_of "$n")/api/status" | json "
+            f'{s[\"id\"]:<16} {s[\"state\"]:<6} value={s[\"value\"]:<3} '
+            f'peers={len(s[\"peers\"])} (holds {sum(s[\"peers\"].values())})  '
+            f'deferred={[d.split(\":\")[-1] for d in s[\"deferred\"]]}'
+            + ('  KILLED' if s['killed'] else '')"
+    done
+}
+
+# check <description> <command...>: run the command, print OK or FAILED, remember failures.
+FAILURES=0
+check() {
+    local description=$1; shift
+    if "$@"; then
+        printf '  \033[32mOK\033[0m      %s\n' "$description"
+    else
+        printf '  \033[31mFAILED\033[0m  %s\n' "$description"
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+
+# values_are <expected> <node...>: every listed node reads the expected value.
+values_are() {
+    local expected=$1 n; shift
+    for n in "$@"; do
+        [ "$(value_of "$n")" = "$expected" ] || return 1
+    done
+}
+
+# group_is <node...>: each listed node has exactly the other listed nodes as peers.
+group_is() {
+    local n m expected actual
+    for n in "$@"; do
+        expected=$(for m in "$@"; do [ "$m" = "$n" ] || id_of "$m"; done | sort | tr '\n' ' ')
+        actual=$(curl -s "$(url_of "$n")/api/status" | json '" ".join(sorted(s["peers"]))')
+        [ "$(echo $actual)" = "$(echo $expected)" ] || return 1  # echo trims the spaces
+    done
+}
+
+# finish: print the overall result and exit with it.
+finish() {
+    if [ "$FAILURES" -eq 0 ]; then
+        say "RESULT: OK"
+    else
+        say "RESULT: FAILED ($FAILURES checks)"
+        exit 1
+    fi
+}
