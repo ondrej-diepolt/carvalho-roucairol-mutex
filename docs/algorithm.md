@@ -241,7 +241,8 @@ counter that every kill increases; work started in an earlier life does not touc
 - a message to P fails (no connection, timeout, error answer), or
 - X is waiting for P's permission and a periodic probe of P (every 2 s) fails. The probe is
   needed because P may die *after* receiving X's REQUEST – then no send of X ever fails, and X
-  would wait forever.
+  would wait forever. The probe also fails when P answers but no longer lists X as a peer: P
+  was killed and revived in between, forgot the pair and X's REQUEST, and will never reply.
 
 A node nobody talks to stays in the member lists until somebody tries to talk to it. Each node
 detects and recovers on its own; failures are not announced.

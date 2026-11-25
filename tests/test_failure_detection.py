@@ -38,6 +38,24 @@ async def test_nodes_waiting_for_a_killed_cs_holder_notice_it_by_probing(cluster
     assert f"probe of {B} failed" in c.log_of(A)
 
 
+async def test_a_cs_holder_killed_and_revived_at_once_is_still_dropped(cluster):
+    """The revived node answers probes, but it forgot the pair and my deferred REQUEST."""
+    c = await cluster(3)
+    await c.api(B, "POST", "enter_cs")
+    increment = asyncio.create_task(c.api(A, "POST", "increment"))
+    await until(lambda: c[B].mutex.deferred == {A})
+
+    await c.api(B, "POST", "kill")
+    await c.api(B, "POST", "revive")
+
+    assert (await increment).status_code == 200
+    assert B not in c[A].mutex.peers
+    assert (await c.join(B, A)).status_code == 200
+    await asyncio.gather(*(c.api(n, "POST", "increment") for n in (A, B, C)))
+    c.assert_group(A, B, C)
+    assert c[A].read()["value"] == 4
+
+
 async def test_a_living_cs_holder_is_not_dropped_however_long_it_stays(cluster):
     c = await cluster(2)
     await c.api(B, "POST", "enter_cs")

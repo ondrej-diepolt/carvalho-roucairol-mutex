@@ -175,8 +175,15 @@ class Node:
         if life != self._life:
             return  # killed meanwhile: the probes failed because of me
         for j, state in zip(missing, states, strict=True):
-            if state is None and j in self.mutex.peers:  # it may have left meanwhile
+            if j not in self.mutex.peers:  # it left meanwhile
+                continue
+            if state is None:
                 self.log.warning(f"probe of {j} failed")
+                await self._peer_failed(j)
+            elif self.id not in state["peers"]:
+                # j was killed and revived since: alive, but it forgot our pair and my
+                # REQUEST, so it will never reply. For me the old j is dead.
+                self.log.warning(f"probe of {j}: it no longer lists me as a peer")
                 await self._peer_failed(j)
 
     def _check_alive(self, life: int) -> None:
@@ -302,7 +309,7 @@ class Node:
             self.mutex.remove_peer(peer)
 
     def internal_state(self) -> dict:
-        return {**self.read(), "joining": self._joining}
+        return {**self.read(), "joining": self._joining, "peers": self.mutex.peers}
 
     # --- kill and revive ---
 

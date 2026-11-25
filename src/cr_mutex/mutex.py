@@ -46,6 +46,7 @@ class Mutex:
         self.has_permission[j] = has_permission
         self.deferred.discard(j)
         self.log.info(f"peer {j} added, permission={'mine' if has_permission else 'theirs'}")
+        self._check()  # j re-joined while I waited for its old permission: I may hold all now
 
     def remove_peer(self, j: str) -> None:
         """The pair {me, j} disappears together with its permission (j left or died)."""

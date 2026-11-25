@@ -173,7 +173,7 @@ async def test_status_and_internal_state_show_the_variable(cluster):
     status = (await api(c, A, "GET", "status")).json()
     assert (status["value"], status["version"]) == (8, 1)
     state = await c.client.get(f"http://{A}/internal/state")
-    assert state.json() == {"value": 8, "version": 1, "joining": None}
+    assert state.json() == {"value": 8, "version": 1, "joining": None, "peers": []}
 
 
 async def test_write_refuses_a_value_that_is_not_an_integer(cluster):

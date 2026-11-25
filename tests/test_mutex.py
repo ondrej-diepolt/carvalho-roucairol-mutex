@@ -251,6 +251,16 @@ def test_add_peer_overwrites_a_stale_entry():
     assert net[A].has_permission[B] is True
 
 
+def test_add_peer_that_completes_my_permissions_grants_the_cs():
+    net = Net(A, B)
+    net[B].request()  # B waits for A's permission
+    net.in_flight.clear()  # A died and B's REQUEST is lost with it
+
+    net[B].add_peer(A, has_permission=True)  # A re-joined, B holds the new pair
+
+    assert net[B].state is State.HELD
+
+
 def test_remove_peer_we_wait_for_grants_the_cs():
     net = Net(A, B)
     net[A].request()
