@@ -106,6 +106,7 @@ class Mutex:
         if self.state is State.WANTED:
             # Tricky case: I held it without asking, so j doesn't know I need it back.
             # Ask again with my original timestamp to keep my place in the order.
+            assert self.my_request is not None  # always set while WANTED
             self.log.info(f"yielded to older {j} ts={ts}, requesting again")
             self.send(j, "REQUEST", ts=self.my_request[0])
 
@@ -117,6 +118,7 @@ class Mutex:
     def _check(self) -> None:
         """Enter the CS once I hold every permission – the only place that decides it."""
         if self.state is State.WANTED and all(self.has_permission.values()):
+            assert self.my_request is not None  # always set while WANTED
             self.state = State.HELD
             self.granted.set()
             self.log.info(f"HELD - entering CS (ts={self.my_request[0]})")
