@@ -18,6 +18,7 @@ FAQ tests run on localhost or on 5 nodes spread over the laptop and 2 VMs.
 - [`docs/faq.md`](docs/faq.md) – semester project FAQ
 - [`docs/requirements.md`](docs/requirements.md) – specification, requirements checklist, design decisions
 - [`docs/algorithm.md`](docs/algorithm.md) – algorithm description and pseudocode
+- [`docs/report.md`](docs/report.md) – short report for the submission
 
 
 ## Running
