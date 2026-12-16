@@ -84,13 +84,14 @@ value_of() { curl -s "$(url_of "$1")/api/read" | json 's["value"]'; }
 
 # show <node...>: one status line per node.
 show() {
-    local n
+    local n numbers=""  # numbers: Python dict literal "IP:port" -> node number
+    for n in $(seq 1 "$(node_count)"); do numbers+="'$(id_of "$n")': $n, "; done
     for n in "$@"; do
         printf '  node %s  ' "$n"
         curl -s "$(url_of "$n")/api/status" | json "
             f'{s[\"id\"]:<20} {s[\"state\"]:<6} value={s[\"value\"]:<3} '
             f'peers={len(s[\"peers\"])} (holds {sum(s[\"peers\"].values())})  '
-            f'deferred={[d.split(\":\")[-1] for d in s[\"deferred\"]]}'
+            f'deferred={[{$numbers}.get(d, d) for d in s[\"deferred\"]]}'
             + ('  KILLED' if s['killed'] else '')"
     done
 }
@@ -125,8 +126,22 @@ group_is() {
     done
 }
 
-# finish: print the overall result and exit with it.
+# collect_logs: copy the logs of all nodes, local and remote, to logs/<scenario>/ (replaced on
+# every run). SCENARIO names the folder, by default the running script's name.
+collect_logs() {
+    local dir="$LOG_DIR/${SCENARIO:-$(basename "$0" .sh)}" n file
+    rm -rf "$dir" && mkdir -p "$dir"
+    for n in $(seq 1 "$(node_count)"); do
+        file="$dir/$(ip_of "$n")_$(port_of "$n").log"
+        log_of "$n" > "$file" 2> /dev/null || { echo "  no log of node $n" >&2; rm -f "$file"; }
+    done
+    echo "  logs of all nodes: ${dir#"$ROOT"/}"
+}
+
+# finish: collect the logs, print the overall result and exit with it.
 finish() {
+    say "Collect the logs"
+    collect_logs
     if [ "$FAILURES" -eq 0 ]; then
         say "RESULT: OK"
     else
