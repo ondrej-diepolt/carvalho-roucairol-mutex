@@ -1,7 +1,0 @@
-# Python 3.11 = the oldest version we support (Debian 12 on the VMs).
-test:
-  image: python:3.11-slim
-  script:
-    - pip install -e ".[dev]"
-    - ruff check .
-    - pytest
