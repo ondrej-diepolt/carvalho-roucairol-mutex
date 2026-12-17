@@ -67,8 +67,8 @@ a VM has to be rebuilt.
    ```
    Logs of VM nodes: `ssh dsv@192.168.56.101 cat dsva/logs/192.168.56.101_8001.log`, or
    `source scripts/common.sh; log_of 2`.
-7. **At the end:** `scripts/stop_nodes.sh`, then shut the VMs down (VirtualBox: Počítač →
-   Zavřít → Vypnout).
+7. **At the end:** `scripts/stop_nodes.sh`, then shut the VMs down (VirtualBox: Machine →
+   Close → Power Off).
 
 ### Troubleshooting
 
@@ -133,7 +133,7 @@ Remove it after the course: `Remove-NetFirewallRule -DisplayName "DSVA nodes"`.
 `DSV_1` is a clone of the finished `DSV_2`, so it already has everything above:
 
 1. Shut `DSV_2` down (`poweroff` as root).
-2. VirtualBox: right-click `DSV_2` → Klonovat → name `DSV_1`, **Plný klon**, MAC address policy
+2. VirtualBox: right-click `DSV_2` → Clone → name `DSV_1`, **Full clone**, MAC address policy
    **Generate new MAC addresses for all network adapters**.
 3. Start `DSV_1`, as root:
    ```bash

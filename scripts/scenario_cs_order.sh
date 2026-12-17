@@ -49,7 +49,7 @@ while read -r value n ts id seconds; do
 done < "$TMP/entries"
 
 by_entry=$(cut -d' ' -f2 "$TMP/entries" | tr '\n' ' ')
-by_request=$(sort -k3,3n -k4,4 "$TMP/entries" | cut -d' ' -f2 | tr '\n' ' ')
+by_request=$(LC_ALL=C sort -k3,3n -k4,4 "$TMP/entries" | cut -d' ' -f2 | tr '\n' ' ')
 check "entered in (timestamp, node ID) order: $by_request" [ "$by_entry" = "$by_request" ]
 check "every node reads ${#ASKING[@]}" values_are "${#ASKING[@]}" $(seq 1 "$(node_count)")
 rm -rf "$TMP"

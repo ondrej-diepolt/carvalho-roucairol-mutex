@@ -103,6 +103,7 @@ be inspected; stop them with `scripts/stop_nodes.sh`.
 | `scenario_topology.sh [leave\|kill]` | the group shrinks 5 → 1 and grows back to 5 (by leave + join, or kill + revive + join); after every step all members increment and the group and value are checked |
 | `scenario_cs_order.sh` | node 1 holds the CS while nodes 4, 2, 3 ask for it; shows the deferred requests and that the nodes enter in (Lamport timestamp, node ID) order |
 | `scenario_delay.sh [ms]` | the same with every message of node 2 delayed by 1000 ms |
+| `scenario_tricky.sh [ms]` | the tricky case: WANTED node 3 holds the permission of pair {2,3}, gets the older (delayed) request of node 2, replies and requests the permission again; node 2 enters first |
 | `scenario_kill.sh` | node 3 is killed inside the CS while two nodes wait; they notice it by probing, the others on their next send; node 3 returns with revive + join |
 | `scenario_counter.sh [K]` | all 5 nodes increment K times at once with message delays; every node ends at 5·K |
 

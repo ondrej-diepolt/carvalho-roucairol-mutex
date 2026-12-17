@@ -85,6 +85,7 @@ synchronously (`on_message`), so they cannot interleave with each other.
 |---|---|---|
 | Stop one node in the CS, let 3 more ask, check the order of entries | `scenario_cs_order.sh` | node 1 holds the CS via `enter_cs`; nodes 4, 2, 3 call `increment`. Node 1 defers all three, and after `leave_cs` they enter in `(timestamp, node ID)` order. The script checks the order and that every replica reads 3 |
 | The same with a slower node | `scenario_delay.sh [ms]` | node 2 delays every message it sends by 1000 ms (`POST /api/delay/{ms}`); the order still follows the requests' timestamps |
+| The tricky case of the algorithm (extra) | `scenario_tricky.sh [ms]` | node 3 takes the permission of pair {2,3} by using the CS once; while node 1 holds the CS, slow node 2 asks first (older timestamp) and node 3 after it. Node 2's late REQUEST finds node 3 WANTED: node 3 replies and requests again with its original timestamp. The script checks the log line, that node 2 enters first and that every replica reads 2 |
 | Topology 5 → 1 → 5, functionality checked after each step | `scenario_topology.sh leave\|kill` | nodes leave (or are killed) one by one, then join again; after every step all members increment and the values are checked |
 | Failure (kill / revive) | `scenario_kill.sh` | node 3 is killed **inside the CS** while two nodes wait for it; they detect it by probing and continue, then node 3 revives and joins |
 | No lost update (extra) | `scenario_counter.sh [K]` | all N nodes increment K times at once with delays; every replica must read N·K |

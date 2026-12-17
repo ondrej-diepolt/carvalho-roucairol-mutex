@@ -120,7 +120,7 @@ values_are() {
 group_is() {
     local n m expected actual
     for n in "$@"; do
-        expected=$(for m in "$@"; do [ "$m" = "$n" ] || id_of "$m"; done | sort | tr '\n' ' ')
+        expected=$(for m in "$@"; do [ "$m" = "$n" ] || id_of "$m"; done | LC_ALL=C sort | tr '\n' ' ')
         actual=$(curl -s "$(url_of "$n")/api/status" | json '" ".join(sorted(s["peers"]))')
         [ "$(echo $actual)" = "$(echo $expected)" ] || return 1  # echo trims the spaces
     done

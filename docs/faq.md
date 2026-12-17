@@ -1,165 +1,167 @@
-# Semestrální práce – FAQ
+# Semester project – FAQ
 
-Tento dokument se průběžně aktualizuje na základě Vašich dotazů …
+*(English translation of the course FAQ.)*
 
-## Prezentace
+This document is updated continuously based on your questions …
 
-V rámci odevzdávání semestrální práce je potřeba:
+## Presentation
 
-- Rozumět svému kódu (pokud je to již delší dobu, co jste práci programovali, připomeňte si ho).
-- Mít nachystány skripty, které spustí předpřipravené scénáře (minimálně ty, které jsou požadované pro Váš typ úlohy, viz níže). Skript by vždy měl prezentovat správnou funkci a mělo by být přehledně zobrazeno (zalogováno), co se v systému děje.
-- Mít skript, který demonstruje funkci se zpožděným node (alespoň 1000 ms).
-- Připravte si náčrt topologie, na které budete Vaši práci prezentovat.
-- Umět odpovědět na otázky, najít potřebné pasáže v kódu a vysvětlit je:
-  - Kde dochází k nějakému rozhodnutí v rámci distribuovanéo algoritmu (pro ME např. kde dojde ke vstupu do kritické sekce) a na základě jakých podmínek.
-  - Kde a jak se ošetřuje výpadek komunikace (uzel byl ukončen / zabit).
-  - Kde mate ošetřenu synchronizaci vnitřních stavových proměnných (v rámci vícevláknového přístupu).
-  - Jak Váš kód reaguje na změnu topologie (kde dojde k úpravě a jaké struktury se při tom mění).
-- Stihnout prezentaci do zarezervovaného času. Myslete na kolegy, kteří jdou za Vámi.
+When submitting the semester project you need to:
 
-## Obecné
+- Understand your code (if it has been a while since you wrote it, refresh your memory).
+- Have scripts ready that run prepared scenarios (at least those required for your assignment type, see below). A script should always demonstrate correct behaviour, and what happens in the system should be shown (logged) clearly.
+- Have a script that demonstrates operation with a delayed node (at least 1000 ms).
+- Prepare a sketch of the topology on which you will present your project.
+- Be able to answer questions, find the relevant parts of the code and explain them:
+  - Where a decision of the distributed algorithm is made (for ME e.g. where the node enters the critical section) and under which conditions.
+  - Where and how a communication failure is handled (a node was stopped / killed).
+  - Where you synchronise internal state variables (with multithreaded access).
+  - How your code reacts to a topology change (where the change happens and which structures change).
+- Finish the presentation within the reserved time. Think of the colleagues coming after you.
 
-Pro testování a odevzdání je potřeba mít implementován mechanismus pro opožďování zpráv (aby se dala simulovat pomalejší linka).
+## General
 
-**Co testujeme a co je potřeba mít funkční:**
+For testing and submission you need a mechanism for delaying messages (to simulate a slower link).
 
-- Zpoždění zpráv (simulace pomalého komunikačního kanálu – nějaký sleep před posláním zprávy).
+**What we test and what must work:**
 
-**REST API funkce:**
+- Message delay (simulating a slow communication channel – some sleep before sending a message).
 
-- `setDelay` - nastavení zpoždění komunikace (použití je, že v nastavím zpoždění při odesílání zprávy a poté pošlu zprávu, kterou chci opozdit; pak nastavím zpoždění zpět na 0)
+**REST API functions:**
 
-## Topologie
+- `setDelay` – sets the communication delay (usage: set a delay for sending, send the message to be delayed, then set the delay back to 0)
 
-Jednou z částí je tvorba a udržování konzistentní topologie. Je nutné si uvědomit, že topologie vyžadovaná pro implementaci jednoho algoritmu, nemusí být ta stejná, která je pak používaná pro funkci celého systému. Jedná se často o překryvnou/virtuální (overlay) topologii.
+## Topology
 
-Je nutné mít vymyšlený mechanismus, který se postará o opravu topologie v případě výpadku 1 uzlu (v rámci testování semestrální práce nebude docházet k výpadkům více než jednoho uzlu zároveň).
+One part is building and maintaining a consistent topology. Keep in mind that the topology required by an algorithm need not be the same one the whole system uses. It is often an overlay (virtual) topology.
 
-### Časté topologie
+You need a mechanism that repairs the topology when 1 node fails (during testing no more than one node will fail at a time).
 
-- Kruh
-- Úplný graf
-- Strom
-- Obecný graf
+### Common topologies
 
-**Co testujeme a co je potřeba mít funkční:**
+- Ring
+- Complete graph
+- Tree
+- General graph
 
-- Z plně funkčního systému (5+ uzlů), zkuste odebírat postupně jednotlivé uzly, až Vám zbyde jen jediný (po každém ustálení topologické konfigurace vyzkoušejte funkčnost). Poté zase postupně přidávejte uzly až jich budete mít 5 (po každém ustálení topologické konfigurace vyzkoušejte funkčnost).
+**What we test and what must work:**
 
-**REST API funkce:**
+- From a fully working system (5+ nodes), remove nodes one by one until only one is left (after the topology settles each time, check the functionality). Then add nodes one by one until you have 5 (after the topology settles each time, check the functionality).
 
-- `join` - připojení uzlu do topologie
-- `leave` - korektní odpojení uzlu z topologie (informuje ostatní o odpojení a korektně opustí/opraví topologii)
-- `kill` - nekorektní odpojení (odstřižení komunikace - efekt úmrtí uzlu - implementováno by mělo být jako odpojení komunikačního rozhraní užívaného pro komunikaci mezi uzly)
-- `revive` - oživení komunikace (obnovení komunikace s ostatními uzly - obnovení komunikace s ostatními uzly)
+**REST API functions:**
 
-kill a revive se používá pro simulaci vypadnutí uzlu (API by mělo stále běžet a fungovat aby bylo možné po kill zavolat revive)
+- `join` – connects a node to the topology
+- `leave` – graceful disconnection from the topology (informs the others and correctly leaves/repairs the topology)
+- `kill` – ungraceful disconnection (cutting off communication – the effect of a node dying – should be implemented as disabling the communication interface used between nodes)
+- `revive` – revives communication (restores communication with the other nodes)
 
-## Algoritmy
+kill and revive are used to simulate a node failure (the API should keep running and working so that revive can be called after kill)
 
-### Výlučný přístup
+## Algorithms
 
-Cílem je kritická sekce a v ní nějaká aktivita (chat – poslání zprávy, sdílená proměnná – přístup k proměnné, …).
+### Mutual exclusion
+
+The goal is a critical section with some activity in it (chat – sending a message, shared variable – accessing the variable, …).
 
 - Lamport
 - Ricart – Agrawala
 - Carvalho – Roucairol
 - Suzuki – Kasami
 
-**Co testujeme a co je potřeba mít funkční:**
+**What we test and what must work:**
 
-- Zastavte jeden z uzlů v kritické sekci. Nechte zažádat další 3 uzly a zkontrolujte jak proběhnou následující vstupy do kritické sekce. Jsou uspořádané dle vzniku požadavku? Je to správně?
-- Nastavte u jednoho z uzlů pomalejší odesílání zpráv a zkontrolujte funkci předchozího bodu.
+- Stop one node in the critical section. Let 3 more nodes request it and check how the following entries into the critical section go. Are they ordered by when the requests were made? Is that correct?
+- Make one node send messages more slowly and check the previous point again.
 
-**REST API funkce:**
+**REST API functions:**
 
-- `enterCS` - vstoupí do kritické sekce (může být vázáno na potřebnou operaci vázající se k funkci práce - změň hodnotu proměnné, pošli zprávu, ...)
-- `leaveCS` - opustí kritickou sekci (viz výše)
+- `enterCS` – enters the critical section (may be tied to the operation the project needs – change the variable's value, send a message, ...)
+- `leaveCS` – leaves the critical section (see above)
 
 ### Leader Election
 
-Cílem je zvolení vůdce a následné využívání jeho služeb (chat – poslání zprávy, sdílená proměnná – přístup k proměnné, …).
+The goal is electing a leader and then using its services (chat – sending a message, shared variable – accessing the variable, …).
 
 - Basic heartbeat
 - Chang – Roberts
 - Hirschberg – Sinclair
-- Peterson / Dolev – Klave – Rodeh
+- Peterson / Dolev – Klawe – Rodeh
 
-**Co testujeme a co je potřeba mít funkční:**
+**What we test and what must work:**
 
-- Zahajte volby na 3 uzlech zároveň (nejspíš bude potřeba zpožďovat zprávy, aby se vám povedlo toho dosáhnout). Zkontrolujte funkčnost a správnost volby vůdce.
+- Start an election on 3 nodes at once (you will probably need to delay messages to achieve this). Check that the leader election works and is correct.
 
-**REST API funkce:**
+**REST API functions:**
 
-- `startElection` - funkce na spuštění voleb (i když to není indikováno z důvodu ztráty leadera)
+- `startElection` – starts an election (even if not triggered by losing the leader)
 
 ### Termination Detection
 
-V rámci přípravy na implementaci algoritmu je potřeba nachystat nějakou funkci (jiný algoritmus) u kterého budete testovat, jestli už skončil. Tento algoritmus by měl mít dobře implementovatelnou část, která dokáže rozdělit danou úlohu mezi více uzlu (optimalizační problémy – rozdělení prohledávaného stavového prostoru, …). Jako nejjednodušší volbu lze použít „distribuované čekání“ (vstupem je doba po kterou budou uzly dohromady čekat). V rámci distribuce práce je potřeba mít možnost vzniku cyklů (tzn. uzel přidělí práci jinému uzlu a ten ji přidělí dalšímu a ten zase zpátky prvnímu), také by měl být implementován mechanismu na získání další práce (uzel skončí a zeptá se souseda, jestli ještě nemá nějaký další blok práce).
+To prepare for implementing the algorithm you need some function (another algorithm) whose termination you will be detecting. This algorithm should have an easily implementable part that splits the task between several nodes (optimisation problems – splitting the searched state space, …). The simplest choice is "distributed waiting" (the input is the total time the nodes will wait together). Work distribution must allow cycles (i.e. a node gives work to another node, which gives it to a third, which gives it back to the first), and there should also be a mechanism for getting more work (a node finishes and asks a neighbour whether it has another block of work).
 
-- Dijkstra –Scholten
+- Dijkstra – Scholten
 - Dijkstra – Feijen – Van Gasteren
 - Misra
 - Rana
 
-**Co testujeme a co je potřeba mít funkční:**
+**What we test and what must work:**
 
-- V rámci algoritmu pro distribuci práce vytvořte kružnici (uzel tranzitivně poskytuje práci sám sobě).
-- Zkontrolujte implementaci dotazu na práci (uzel, když skončí, zeptá se nějakých x dalších uzlů (svých sousedů) jestli pro něj nemají práci) – pokud to v dané situaci dává smysl.
+- Within the work-distribution algorithm, create a cycle (a node transitively gives work to itself).
+- Check the implementation of asking for work (when a node finishes, it asks some x other nodes (its neighbours) whether they have work for it) – if it makes sense in the given situation.
 
-**REST API funkce:**
+**REST API functions:**
 
-- `startWork` - úvodní impuls pro start výpočtu
+- `startWork` – the initial impulse to start the computation
 
 ### Consensus
 
-Jako funkce stačí jen jednoduchá práce se sdílenou proměnnou.
+Simple work with a shared variable is enough as the functionality.
 
 - Raft
 
-**Co testujeme a co je potřeba mít funkční:**
+**What we test and what must work:**
 
-- U RAFTu zkuste nasimulovat problém z Fig. 8 z “the Raft paper” (viz https://raft.github.io/). Obecně zkontrolujte, kdy dochází k potvrzování záznamů od leadera.
+- For Raft, try to simulate the problem from Fig. 8 of "the Raft paper" (see https://raft.github.io/). In general, check when the leader's entries get committed.
 
-**REST API funkce:**
+**REST API functions:**
 
-- `get` / `set` - práce s proměnnou
+- `get` / `set` – working with the variable
 
 ### Deadlocks
 
-V rámci přípravy na implementaci algoritmu je potřeba nachystat funkce, které dokáží ovládat nastavení požadavků (u zdrojů – předběžná žádost, žádost, přidělení, uvolnění; u komunikace – čekání na zprávu, příjem zprávy, změna aktivní/pasivní). Samotná žádost musí být prováděna uvnitř kritické sekce (takže součástí je implementace algoritmu kritické sekce, dle vašeho uvážení). Samotná funkce je detekce deadlocku. Když využíváte pro komunikaci některý z messaging systémů, lze jej použít jako koordinátora přístupu ke kritické sekci (jen je potřeba se dobře zamyslet nad tím, kdy uzel pozná, kdy může vstoupit do kritické sekce).
+To prepare for implementing the algorithm you need functions that control requests (for resources – preliminary request, request, acquire, release; for communication – waiting for a message, receiving a message, switching active/passive). The request itself must be made inside a critical section (so implementing a critical-section algorithm of your choice is part of it). The functionality itself is deadlock detection. If you use a messaging system for communication, it can be used as the coordinator of access to the critical section (just think carefully about when a node knows it may enter the critical section).
 
 #### Lomet – global
 
-Graf závislostí se dá chápat jako sdílená proměnná, kterou upravujete v rámci kritické sekce.
+The dependency graph can be seen as a shared variable you modify inside the critical section.
 
 #### Lomet – local
 
-Pro zjednodušení lze využít každý uzel jako vlastníka odpovídajícího zdroje (jen je pak potřeba vyřešit, co se stane, když uzel vypadne).
+To simplify, each node can be the owner of the corresponding resource (you then need to handle what happens when the node fails).
 
-#### Chandy – Misra - Hass
+#### Chandy – Misra – Haas
 
-**Co testujeme a co je potřeba mít funkční:**
+**What we test and what must work:**
 
-- Postupné vytvoření cyklu v grafu závislostí (alespoň se 4 uzly).
+- Gradually creating a cycle in the dependency graph (with at least 4 nodes).
 
-**REST API funkce:**
+**REST API functions:**
 
-- `preliminaryRequest` / `request` / `acquire` / `release` - ovládání přístupu ke zdroji
-- `waitForMessage` / `receiveMessage` / `setActive` / `setPassive` - ovládání závislostí na zprávách
-- `startDetection` - explicitní start detekce uváznutí (pokud není implementováno přímo v rámci ovládání přístupu ke zdroji).
+- `preliminaryRequest` / `request` / `acquire` / `release` – controlling access to a resource
+- `waitForMessage` / `receiveMessage` / `setActive` / `setPassive` – controlling message dependencies
+- `startDetection` – explicitly starts deadlock detection (if it is not built directly into resource access control).
 
 ### DHT
 
-Jako funkce stačí jen základní operace nad hashovací tabulkou (put/get).
+Basic hash-table operations (put/get) are enough as the functionality.
 
 - Chord
 - Kademlia
 
-**Co testujeme a co je potřeba mít funkční:**
+**What we test and what must work:**
 
-- Postupné ukládání hodnot a kontrola jejich distribuce na jednotlivé nody.
+- Storing values gradually and checking how they are distributed across the nodes.
 
-**REST API funkce:**
+**REST API functions:**
 
-- `get` / `set` - práce s hashovací tabulku - úložiště (key, value)
+- `get` / `set` – working with the hash table – storage (key, value)
